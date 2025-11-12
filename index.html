@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Art Gallery Bidding</title>
+  <style>
+    /* This is your "decent frontend" CSS */
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 20px; background-color: #f8f9fa; }
+    h1, h2 { color: #333; }
+    #app { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+    #artwork-list, #artwork-details { background-color: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .art-item { padding: 10px; border-bottom: 1px solid #eee; cursor: pointer; }
+    .art-item:hover { background-color: #f0f0f0; }
+    .art-item:last-child { border-bottom: none; }
+    .art-title { font-weight: bold; font-size: 1.1em; }
+    .art-artist { color: #555; }
+    .art-price { color: #007bff; }
+    form { margin-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    input, select, button { padding: 10px; font-size: 1em; border-radius: 5px; border: 1px solid #ccc; }
+    button { background-color: #007bff; color: white; cursor: pointer; border: none; grid-column: 1 / -1; }
+    button:hover { background-color: #0056b3; }
+    #bid-history h3 { margin-top: 0; }
+    #bid-history div { padding: 8px; border-bottom: 1px solid #eee; }
+    #bid-history div:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+
+  <h1>Art Gallery Management System</h1>
+  <div id="app">
+    
+    <div id="artwork-list">
+      <h2>Available for Bidding</h2>
+      <div id="art-feed"></div>
+    </div>
+
+    <div id="artwork-details">
+      <h2>Artwork Details</h2>
+      <div id="details-content">
+        <p>Select an artwork from the left to see details and place a bid.</p>
+      </div>
+      
+      <form id="bid-form" style="display: none;">
+        <h3>Place Your Bid</h3>
+        <input type="hidden" id="art-id-input">
+        
+        <div>
+          <label for="customer">Your Customer ID:</label>
+          <select id="customer-select">
+            <option value="1">1 (Alice Smith)</option>
+            <option value="2">2 (Bob Johnson)</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="bid-amount">Bid Amount ($):</label>
+          <input type="number" id="bid-amount-input" placeholder="0.00" step="0.01" required>
+        </div>
+
+        <button type="submit">Place Bid</button>
+      </form>
+      
+      <div id="bid-history" style="display: none;">
+        <h3>Bid History</h3>
+        <div id="history-list"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- Frontend JavaScript ---
+
+    const API_URL = 'http://localhost:3000';
+    const artFeed = document.getElementById('art-feed');
+    const detailsContent = document.getElementById('details-content');
+    const bidForm = document.getElementById('bid-form');
+    const bidHistory = document.getElementById('bid-history');
+    const historyList = document.getElementById('history-list');
+    const artIdInput = document.getElementById('art-id-input');
+
+    // 1. Load all artworks on page load
+    async function loadArtworks() {
+      try {
+        const response = await fetch(`${API_URL}/artworks`);
+        const artworks = await response.json();
+        
+        artFeed.innerHTML = ''; // Clear feed
+        artworks.forEach(art => {
+          const item = document.createElement('div');
+          item.className = 'art-item';
+          item.onclick = () => loadArtworkDetails(art.ART_ID); // Add click listener
+          
+          item.innerHTML = `
+            <div class="art-title">${art.TITLE} (${art.YEAR})</div>
+            <div class="art-artist">by ${art.artist}</div>
+            <div class="art-price">
+              Starts at: $${art.STARTING_PRICE} | Current Bid: $${art.current_bid || art.STARTING_PRICE}
+            </div>
+          `;
+          artFeed.appendChild(item);
+        });
+      } catch (err) {
+        console.error(err);
+        artFeed.innerHTML = '<p>Error loading artworks.</p>';
+      }
+    }
+
+    // 2. Load details for a single artwork
+    async function loadArtworkDetails(id) {
+      try {
+        const response = await fetch(`${API_URL}/artworks/${id}`);
+        const data = await response.json();
+
+        // Populate details
+        detailsContent.innerHTML = `
+          <h3>${data.details.TITLE}</h3>
+          <p><strong>Artist:</strong> ${data.details.artist}</p>
+          <p><strong>Type:</strong> ${data.details.TYPE} (${data.details.YEAR})</p>
+          <p><strong>Starting Price:</strong> $${data.details.STARTING_PRICE}</p>
+        `;
+
+        // Populate bid history
+        historyList.innerHTML = '';
+        if (data.bids.length > 0) {
+          data.bids.forEach(bid => {
+            historyList.innerHTML += `
+              <div><strong>$${bid.BID_AMOUNT}</strong> by ${bid.customer}</div>
+            `;
+          });
+        } else {
+          historyList.innerHTML = '<p>No bids yet.</p>';
+        }
+
+        // Show form and history
+        bidForm.style.display = 'grid';
+        bidHistory.style.display = 'block';
+        artIdInput.value = id; // Set the hidden ID input for the form
+
+      } catch (err) {
+        console.error(err);
+        detailsContent.innerHTML = '<p>Error loading details.</p>';
+      }
+    }
+
+    // 3. Handle the bid form submission
+    bidForm.addEventListener('submit', async (e) => {
+      e.preventDefault(); // Stop form from reloading page
+      
+      const bidData = {
+        art_id: document.getElementById('art-id-input').value,
+        cid: document.getElementById('customer-select').value,
+        bid_amount: document.getElementById('bid-amount-input').value
+      };
+
+      try {
+        const response = await fetch(`${API_URL}/bids`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bidData)
+        });
+
+        if (!response.ok) {
+          throw new Error('Bid failed to submit.');
+        }
+        
+        const result = await response.json();
+        alert('Bid placed successfully!');
+
+        // Refresh data
+        loadArtworks(); // Refresh the list on the left
+        loadArtworkDetails(bidData.art_id); // Refresh the details on the right
+        document.getElementById('bid-amount-input').value = ''; // Clear input
+
+      } catch (err) {
+        console.error(err);
+        alert('Error placing bid. Check console.');
+      }
+    });
+
+    // Initial load
+    loadArtworks();
+
+  </script>
+</body>
+</html>
